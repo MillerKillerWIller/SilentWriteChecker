@@ -1,3 +1,9 @@
+
+
+
+
+
+<img width="1134" height="867" alt="Unbenannt" src="https://github.com/user-attachments/assets/16782029-5737-4eba-898c-c1751c3b7480" />
 # SilentWriteChecker
 
 **Sprache:** Deutsch | [English version](README.en.md)
