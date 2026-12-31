@@ -99,17 +99,17 @@ if (-not (Test-Path -LiteralPath $ico)) {
 $srcDir = Join-Path $PSScriptRoot 'src'
 $appSources = @(
     'json.cpp', 'temp_path.cpp', 'util.cpp', 'log.cpp', 'config.cpp', 'wear.cpp',
-    'alerts.cpp', 'win.cpp', 'collector.cpp', 'report.cpp', 'main.cpp'
+    'alerts.cpp', 'win.cpp', 'collector.cpp', 'report.cpp', 'gui.cpp', 'main.cpp'
 ) | ForEach-Object { Join-Path $srcDir $_ }
 $testSources = @(
     'json.cpp', 'temp_path.cpp', 'util.cpp', 'log.cpp', 'config.cpp', 'wear.cpp',
-    'alerts.cpp', 'win.cpp', 'collector.cpp', 'report.cpp'
+    'alerts.cpp', 'win.cpp', 'collector.cpp', 'report.cpp', 'gui.cpp'
 ) | ForEach-Object { Join-Path $srcDir $_ }
 $testSources += Join-Path $PSScriptRoot 'tests\tests.cpp'
 
 $common = @('/nologo', '/EHsc', '/std:c++20', '/W4', '/WX', '/O2', '/utf-8', '/DUNICODE', '/D_UNICODE',
             '/DWIN32_LEAN_AND_MEAN', '/DNOMINMAX', '/MT')
-$libs = @('kernel32.lib', 'advapi32.lib')
+$libs = @('kernel32.lib', 'advapi32.lib', 'user32.lib', 'gdi32.lib')
 
 function Invoke-Cl([string[]]$arguments, [string]$label, [string]$rspName) {
     # A response file sidesteps PowerShell 5.1 native-argument quoting issues

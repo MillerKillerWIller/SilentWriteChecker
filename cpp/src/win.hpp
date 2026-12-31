@@ -67,6 +67,8 @@ bool ioctl(HANDLE handle, DWORD code, const void* in, DWORD in_size, void* out, 
 bool disk_free_space(const std::wstring& dir, uint64_t& free_available, uint64_t& total, uint64_t& total_free,
                      DWORD& err);
 std::optional<IO_COUNTERS> process_io_counters(uint32_t pid);
+// Process creation time as a Windows FILETIME value (100 ns ticks since 1601).
+std::optional<uint64_t> process_creation_filetime(uint32_t pid);
 std::vector<ProcessEntry> list_processes();
 
 std::string utf16_to_utf8(const wchar_t* buf, size_t max_len);

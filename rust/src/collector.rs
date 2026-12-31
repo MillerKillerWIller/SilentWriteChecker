@@ -652,6 +652,29 @@ fn collect_processes_raw() -> (Vec<RawProc>, u32) {
     (raws, inaccessible)
 }
 
+/// One process as shown in the GUI: cumulative bytes written since process
+/// start plus the process creation time (FILETIME, 100 ns ticks since 1601).
+pub struct ProcessWrite {
+    pub name: String,
+    pub write_bytes: u64,
+    pub creation_filetime: Option<u64>,
+}
+
+/// Full, unaggregated process write snapshot for the GUI. Unlike
+/// `take_sample`, this neither diffs against a previous sample nor truncates.
+pub fn process_write_snapshot() -> (Vec<ProcessWrite>, u32) {
+    let (raws, inaccessible) = collect_processes_raw();
+    let rows = raws
+        .into_iter()
+        .map(|r| ProcessWrite {
+            name: r.name,
+            write_bytes: r.write,
+            creation_filetime: sys::process_creation_time(r.pid),
+        })
+        .collect();
+    (rows, inaccessible)
+}
+
 // ---------------------------------------------------------------------------
 // session & sampling
 // ---------------------------------------------------------------------------

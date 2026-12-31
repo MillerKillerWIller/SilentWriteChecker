@@ -1,0 +1,13 @@
+{
+  "rated_tbw_bytes": 600000000000000,
+  "daily_volume_alert_bytes": 50000000000,
+  "process_write_rate_alert_bytes_per_sec": 50000000.00,
+  "temp_warn_c": 70.00,
+  "temp_crit_c": 80.00,
+  "endurance_warn_percent": 80.00,
+  "endurance_crit_percent": 95.00,
+  "monitor_interval_secs": 2.00,
+  "max_processes": 15,
+  "report_format": "both",
+  "log_level": "info"
+}

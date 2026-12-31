@@ -730,4 +730,18 @@ SampleReport take_sample(Session& session, const Config& cfg) {
     return report;
 }
 
+std::pair<std::vector<ProcessWrite>, uint32_t> process_write_snapshot() {
+    auto [raws, inaccessible] = collect_processes_raw();
+    std::vector<ProcessWrite> out;
+    out.reserve(raws.size());
+    for (const auto& r : raws) {
+        ProcessWrite pw;
+        pw.name = r.name;
+        pw.write_bytes = r.write;
+        pw.creation_filetime = win::process_creation_filetime(r.pid);
+        out.push_back(std::move(pw));
+    }
+    return {std::move(out), inaccessible};
+}
+
 } // namespace swc::collector

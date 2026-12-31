@@ -4,6 +4,7 @@
 
 #include "collector.hpp"
 #include "config.hpp"
+#include "gui.hpp"
 #include "json.hpp"
 #include "log.hpp"
 #include "report.hpp"
@@ -398,6 +399,16 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) {
         args.push_back(temp_path::to_utf8(argv[i]));
+    }
+    // No arguments (e.g. double-click) or exactly "--gui" opens the native window.
+    // The GUI path detaches from any inherited console via FreeConsole() so a
+    // double-clicked executable does not leave an empty console window behind.
+    if (args.empty() || (args.size() == 1 && args[0] == "--gui")) {
+        return gui::run_gui();
+    }
+    if (args[0] == "--gui") {
+        std::cerr << "error: --gui cannot be combined with other arguments\n";
+        return 1;
     }
     std::string err;
     if (!run(args, err)) {

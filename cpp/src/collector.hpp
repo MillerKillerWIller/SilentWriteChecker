@@ -41,4 +41,13 @@ struct Session {
 
 SampleReport take_sample(Session& session, const Config& cfg);
 
+// Raw, unaggregated and untruncated process write snapshot for the GUI.
+struct ProcessWrite {
+    std::string name;
+    uint64_t write_bytes = 0;
+    std::optional<uint64_t> creation_filetime;
+};
+
+std::pair<std::vector<ProcessWrite>, uint32_t> process_write_snapshot();
+
 } // namespace swc::collector

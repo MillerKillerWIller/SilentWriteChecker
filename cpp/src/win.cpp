@@ -74,6 +74,26 @@ std::optional<IO_COUNTERS> process_io_counters(uint32_t pid) {
     return counters;
 }
 
+std::optional<uint64_t> process_creation_filetime(uint32_t pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h == nullptr) {
+        return std::nullopt;
+    }
+    FILETIME creation{};
+    FILETIME exit{};
+    FILETIME kernel{};
+    FILETIME user{};
+    BOOL ok = GetProcessTimes(h, &creation, &exit, &kernel, &user);
+    CloseHandle(h);
+    if (!ok) {
+        return std::nullopt;
+    }
+    ULARGE_INTEGER value;
+    value.LowPart = creation.dwLowDateTime;
+    value.HighPart = creation.dwHighDateTime;
+    return static_cast<uint64_t>(value.QuadPart);
+}
+
 std::vector<ProcessEntry> list_processes() {
     std::vector<ProcessEntry> result;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);

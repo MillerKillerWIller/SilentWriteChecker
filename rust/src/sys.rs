@@ -88,6 +88,19 @@ pub struct DiskPerformance {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FileTime {
+    pub dwLowDateTime: u32,
+    pub dwHighDateTime: u32,
+}
+
+impl FileTime {
+    pub fn to_u64(self) -> u64 {
+        (self.dwLowDateTime as u64) | ((self.dwHighDateTime as u64) << 32)
+    }
+}
+
+#[repr(C)]
 pub struct OsVersionInfoW {
     pub dwOSVersionInfoSize: u32,
     pub dwMajorVersion: u32,
@@ -152,6 +165,13 @@ extern "system" {
     pub fn Process32NextW(hSnapshot: Handle, lppe: *mut ProcessEntry32W) -> i32;
     pub fn GetComputerNameW(lpBuffer: *mut u16, nSize: *mut u32) -> i32;
     pub fn GetLogicalDrives() -> u32;
+    pub fn GetProcessTimes(
+        hProcess: Handle,
+        lpCreationTime: *mut FileTime,
+        lpExitTime: *mut FileTime,
+        lpKernelTime: *mut FileTime,
+        lpUserTime: *mut FileTime,
+    ) -> i32;
     pub fn GetLastError() -> u32;
 }
 
@@ -411,4 +431,26 @@ pub fn is_unsupported_error(code: u32) -> bool {
 
 pub fn current_process_id() -> u32 {
     unsafe { GetCurrentProcessId() }
+}
+
+/// Process creation time as a Windows FILETIME (100 ns ticks since 1601-01-01 UTC).
+/// Returns `None` when the process cannot be opened or queried.
+pub fn process_creation_time(pid: u32) -> Option<u64> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut creation = FileTime::default();
+        let mut exit = FileTime::default();
+        let mut kernel = FileTime::default();
+        let mut user = FileTime::default();
+        let ok = GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user);
+        CloseHandle(h);
+        if ok != 0 {
+            Some(creation.to_u64())
+        } else {
+            None
+        }
+    }
 }

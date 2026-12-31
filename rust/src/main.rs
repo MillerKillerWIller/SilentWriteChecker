@@ -3,6 +3,7 @@
 mod alerts;
 mod collector;
 mod config;
+mod gui;
 mod json;
 mod log;
 mod report;
@@ -179,6 +180,14 @@ fn summarize(report: &SampleReport) -> String {
 
 fn run() -> Result<(), String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    // Double-click (no arguments) or explicit --gui opens the native window.
+    // Every CLI invocation keeps the exact same parsing and output as before.
+    if raw.is_empty() || (raw.len() == 1 && raw[0] == "--gui") {
+        return gui::run_gui();
+    }
+    if raw.iter().any(|a| a == "--gui") {
+        return Err("--gui cannot be combined with other arguments".to_string());
+    }
     let args = parse_args(&raw)?;
 
     match args.command.as_str() {

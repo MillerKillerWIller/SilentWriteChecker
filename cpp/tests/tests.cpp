@@ -2,6 +2,7 @@
 #include "../src/alerts.hpp"
 #include "../src/collector.hpp"
 #include "../src/config.hpp"
+#include "../src/gui.hpp"
 #include "../src/json.hpp"
 #include "../src/report.hpp"
 #include "../src/temp_path.hpp"
@@ -15,7 +16,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace swc;
@@ -660,6 +663,102 @@ void test_ata_smart_checksum() {
     CHECK(!unavailable.checksum_valid.has_value());
 }
 
+void test_gui_written_and_ssd_life_format() {
+    CHECK(gui::format_written(0) == "0 B");
+    CHECK(gui::format_written(999) == "999 B");
+    CHECK(gui::format_written(1000) == "1.0 KB");
+    CHECK(gui::format_written(954100000ULL) == "954.1 MB");
+    CHECK(gui::format_written(105200000000ULL) == "105.2 GB");
+    CHECK(gui::format_written(2500000000000ULL) == "2.5 TB");
+    CHECK(gui::format_written(999960000ULL) == "1.0 GB"); // promotion instead of "1000.0 MB"
+
+    // SSD life/year formatting: <0.1 % reads "under 0.1%", 0.1-1 % is floored
+    // to one decimal (0.9375 -> "0.9%"), 1-10 % one decimal, above that whole %.
+    CHECK(gui::format_ssd_life(std::nullopt) == "n/a");
+    CHECK(gui::format_ssd_life(std::numeric_limits<double>::quiet_NaN()) == "n/a");
+    CHECK(gui::format_ssd_life(-0.5) == "n/a");
+    CHECK(gui::format_ssd_life(0.05) == "under 0.1%");
+    CHECK(gui::format_ssd_life(0.0999) == "under 0.1%");
+    CHECK(gui::format_ssd_life(0.1) == "0.1%");
+    CHECK(gui::format_ssd_life(0.9) == "0.9%");
+    CHECK(gui::format_ssd_life(0.9375) == "0.9%");
+    CHECK(gui::format_ssd_life(6.48) == "6.5%");
+    CHECK(gui::format_ssd_life(42.0) == "42%");
+
+    // Projection = day_bytes * 365 * 100 / rated_tbw_bytes.
+    auto p = gui::ssd_percent_per_year(1e9, 600000000000000ULL);
+    CHECK(p.has_value() && std::fabs(*p - (1e9 * 365.0 * 100.0 / 6e14)) < 1e-12);
+    CHECK(!gui::ssd_percent_per_year(1e9, 0).has_value());
+    CHECK(!gui::ssd_percent_per_year(-1.0, 600000000000000ULL).has_value());
+    CHECK(!gui::ssd_percent_per_year(std::numeric_limits<double>::quiet_NaN(), 600000000000000ULL).has_value());
+}
+
+void test_gui_name_truncation() {
+    CHECK(gui::truncate_name("brave.exe", 12) == "brave.exe");
+    CHECK(gui::truncate_name("abcdefghijkl", 12) == "abcdefghijkl");
+    CHECK(gui::truncate_name("abcdefghijklm", 12) == "abcdefghi...");
+    CHECK(gui::truncate_name("abcdefghijklm", 12).size() == 12);
+    CHECK(gui::truncate_name("abcdef", 3) == "abc");
+    CHECK(gui::truncate_name("abcdef", 0).empty());
+    // Counted in Unicode code points, not UTF-8 bytes: 12 characters -> 7 fit.
+    CHECK(gui::truncate_name("\xC3\xA4\xC3\xB6\xC3\xBC\xC3\x9F\xC3\xA4\xC3\xB6\xC3\xBC\xC3\x9F\xC3\xA4\xC3\xB6\xC3\xBC\xC3\x9F", 7) ==
+          "\xC3\xA4\xC3\xB6\xC3\xBC\xC3\x9F...");
+}
+
+void test_gui_process_aggregation() {
+    std::vector<std::tuple<std::string, uint64_t, double>> entries = {
+        {"brave.exe", 600, 60.0},
+        {"code.exe", 500, 50.0},
+        {"brave.exe", 900, 90.0},
+        {"tiny.exe", 600, 600.0},
+    };
+    auto rows = gui::aggregate_processes(entries);
+    CHECK(rows.size() == 3);
+    // Same names are summed; sorted by written bytes descending, name ascending on ties.
+    CHECK(rows[0].name == "brave.exe");
+    CHECK(rows[0].write_bytes == 1500);
+    CHECK(rows[0].processes == 2);
+    CHECK(std::fabs(rows[0].day_bytes - 150.0) < 1e-9);
+    CHECK(rows[1].name == "tiny.exe");
+    CHECK(rows[1].write_bytes == 600);
+    CHECK(rows[1].processes == 1);
+    CHECK(rows[2].name == "code.exe");
+    CHECK(rows[2].write_bytes == 500);
+    CHECK(rows[2].processes == 1);
+    CHECK(gui::aggregate_processes({}).empty());
+}
+
+void test_gui_snapshot_rows() {
+    const uint64_t now = 200000000000000000ULL;
+    const uint64_t created = now - 1000ULL * 10000000ULL; // process is 1000 s old
+    std::vector<collector::ProcessWrite> samples = {
+        {"brave.exe", 1250000000ULL, created},
+        {"brave.exe", 1250000000ULL, created},
+        {"b.csv", 2000000000ULL, std::nullopt},
+        {"idle.exe", 0, created},
+    };
+    auto rows = gui::rows_from_snapshot(samples, 600000000000000ULL, now, 10);
+    CHECK(rows.size() == 3);
+    // 2.5 GB / 1000 s = 2.5 MB/s = 216 GB/day -> 13.14 %/yr at 600 TB -> "13%"
+    CHECK(rows[0].name == "brave.exe");
+    CHECK(rows[0].write_bytes == 2500000000ULL);
+    CHECK(rows[0].processes == 2);
+    CHECK(rows[0].life == "13%");
+    // Unknown process age falls back to one day: 2 GB/day -> 0.12 %/yr -> "0.1%"
+    CHECK(rows[1].name == "b.csv");
+    CHECK(rows[1].life == "0.1%");
+    CHECK(rows[2].name == "idle.exe");
+    CHECK(rows[2].life == "under 0.1%");
+
+    // A smaller drive (300 TB) doubles the projected share.
+    auto half = gui::rows_from_snapshot(samples, 300000000000000ULL, now, 10);
+    CHECK(half.size() == 3 && half[0].life == "26%");
+
+    // Limit truncates after sorting.
+    auto top1 = gui::rows_from_snapshot(samples, 600000000000000ULL, now, 1);
+    CHECK(top1.size() == 1 && top1[0].name == "brave.exe");
+}
+
 } // namespace
 
 int main() {
@@ -680,9 +779,13 @@ int main() {
     test_bus_names_and_error_mapping();
     test_live_scan_and_reports();
     test_second_sample_computes_interval();
+    test_gui_written_and_ssd_life_format();
+    test_gui_name_truncation();
+    test_gui_process_aggregation();
+    test_gui_snapshot_rows();
 
     if (g_failed == 0) {
-        std::cout << "All C++ tests passed (" << g_checks << " checks, 17 test cases).\n";
+        std::cout << "All C++ tests passed (" << g_checks << " checks, 21 test cases).\n";
         return 0;
     }
     std::cerr << g_failed << " of " << g_checks << " checks failed.\n";
