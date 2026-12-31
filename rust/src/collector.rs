@@ -658,6 +658,9 @@ pub struct ProcessWrite {
     pub name: String,
     pub write_bytes: u64,
     pub creation_filetime: Option<u64>,
+    /// Full executable path when the process can be queried (used by the GUI to
+    /// reveal the file in Explorer).
+    pub exe_path: Option<String>,
 }
 
 /// Full, unaggregated process write snapshot for the GUI. Unlike
@@ -670,6 +673,7 @@ pub fn process_write_snapshot() -> (Vec<ProcessWrite>, u32) {
             name: r.name,
             write_bytes: r.write,
             creation_filetime: sys::process_creation_time(r.pid),
+            exe_path: sys::process_exe_path(r.pid),
         })
         .collect();
     (rows, inaccessible)

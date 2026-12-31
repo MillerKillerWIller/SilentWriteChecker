@@ -172,7 +172,7 @@ pub fn build_json(report: &SampleReport, cfg: &Config) -> Json {
     root.set("schema_version", Json::Int(1));
     root.set("generated_at_utc", Json::str(&report.timestamp_utc));
     root.set("host", host_json());
-    root.set("config", cfg.to_json());
+    root.set("config", cfg.to_report_json());
     root.set("temp_dir", Json::str(crate::temp_path::temp_root().to_string_lossy().to_string()));
 
     let mut sample = Json::obj();

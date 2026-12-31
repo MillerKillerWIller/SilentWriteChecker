@@ -1,17 +1,22 @@
 //! SilentWriteChecker (Rust) - SSD wear, SMART and write-telemetry CLI.
 
 mod alerts;
+mod autostart;
 mod collector;
 mod config;
 mod gui;
+mod history;
 mod json;
 mod log;
 mod report;
+mod rolling;
 mod sys;
 mod temp_path;
+mod tray;
 mod util;
 mod wear;
 
+use autostart::apply as apply_autostart;
 use collector::{SampleReport, Session};
 use config::Config;
 use log::Logger;
@@ -29,14 +34,18 @@ fn usage() -> String {
 Usage:\n\
   silentwritechecker scan    [--config <path>] [--out-dir <dir>] [--format json|text|both] [--quiet]\n\
   silentwritechecker monitor [--config <path>] [--out-dir <dir>] [--format json|text|both] [--interval <secs>] [--iterations <n>] [--quiet]\n\
-  silentwritechecker config  [--config <path>] [--reset]\n\
+  silentwritechecker config  [--config <path>] [--reset | --autostart on|off]\n\
   silentwritechecker temp-path\n\
+  silentwritechecker [--gui]\n\
+  silentwritechecker --tray [--config <path>]\n\
   silentwritechecker --help | --version\n\
 \n\
 Notes:\n\
-  * All default files live below {temp}: config.json, reports\\, logs\\.\n\
+  * All default files live below {temp}: config.json, reports\\, logs\\, history\\.\n\
   * Custom --config / --out-dir paths must also be inside {temp}.\n\
-  * monitor --iterations 0 (default) samples until the process is interrupted.\n",
+  * monitor --iterations 0 (default) samples until the process is interrupted.\n\
+  * Starting without arguments opens the \"Top writers\" window; --tray runs in the notification area.\n\
+  * config --autostart on|off writes/removes the per-user Run entry (\"<exe>\" --tray).\n",
         temp = temp_path::WORKSPACE_TEMP
     )
 }
@@ -60,6 +69,8 @@ struct Args {
     iterations: Option<u32>,
     quiet: bool,
     reset: bool,
+    autostart: Option<String>,
+    tray: bool,
 }
 
 fn parse_args(raw: &[String]) -> Result<Args, String> {
@@ -75,6 +86,8 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         iterations: None,
         quiet: false,
         reset: false,
+        autostart: None,
+        tray: false,
     };
     let mut i = 0;
     while i < raw.len() {
@@ -95,18 +108,43 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
             "--config" => args.config = Some(take_value("--config", &mut i)?),
             "--out-dir" => args.out_dir = Some(take_value("--out-dir", &mut i)?),
             "--format" => args.format = Some(take_value("--format", &mut i)?),
+            "--quiet" => args.quiet = true,
+            "--reset" => args.reset = true,
+            "--autostart" => {
+                if args.tray {
+                    return Err("--autostart is only valid for the config command".to_string());
+                }
+                if !args.command.is_empty() && args.command != "config" {
+                    return Err("--autostart is only valid for the config command".to_string());
+                }
+                let v = take_value("--autostart", &mut i)?;
+                if v != "on" && v != "off" {
+                    return Err(format!("invalid --autostart value \"{}\" (expected on|off)", v));
+                }
+                args.autostart = Some(v);
+            }
+            "--tray" => {
+                if !args.command.is_empty() {
+                    return Err("--tray cannot be combined with a command".to_string());
+                }
+                args.tray = true;
+            }
             "--interval" => {
+                if args.tray {
+                    return Err("--interval is only valid for the monitor command".to_string());
+                }
                 let v = take_value("--interval", &mut i)?;
                 let parsed: f64 = v.parse().map_err(|_| format!("invalid --interval value \"{}\"", v))?;
                 args.interval = Some(parsed);
             }
             "--iterations" => {
+                if args.tray {
+                    return Err("--iterations is only valid for the monitor command".to_string());
+                }
                 let v = take_value("--iterations", &mut i)?;
                 let parsed: u32 = v.parse().map_err(|_| format!("invalid --iterations value \"{}\"", v))?;
                 args.iterations = Some(parsed);
             }
-            "--quiet" => args.quiet = true,
-            "--reset" => args.reset = true,
             other if other.starts_with('-') => return Err(format!("unknown option \"{}\"", other)),
             other => {
                 if args.command.is_empty() {
@@ -118,7 +156,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         }
         i += 1;
     }
-    if args.command.is_empty() {
+    if args.command.is_empty() && !args.tray {
         return Err(format!("missing command\n\n{}", usage()));
     }
     Ok(args)
@@ -180,16 +218,58 @@ fn summarize(report: &SampleReport) -> String {
 
 fn run() -> Result<(), String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+
     // Double-click (no arguments) or explicit --gui opens the native window.
-    // Every CLI invocation keeps the exact same parsing and output as before.
     if raw.is_empty() || (raw.len() == 1 && raw[0] == "--gui") {
         return gui::run_gui();
     }
+
+    // Parse remaining cases.
+    let args = parse_args(&raw)?;
+
+    // Handle --tray (only alone or with --config).
+    if args.tray {
+        if !args.command.is_empty() && args.command != "config" {
+            return Err("--tray cannot be combined with a command".to_string());
+        }
+        if args.reset {
+            return Err("--reset is only valid for the config command".to_string());
+        }
+        if args.iterations.is_some() || args.interval.is_some() {
+            return Err("--interval/--iterations are only valid for the monitor command".to_string());
+        }
+        let cfg_path = match &args.config {
+            Some(p) => checked_temp_path(p)?,
+            None => temp_path::config_path(),
+        };
+        let log_dir = temp_path::temp_subdir("logs");
+        temp_path::ensure_temp_root().map_err(|e| format!("cannot create workspace TEMP: {}", e))?;
+        let (cfg, created) = Config::load_or_create(&cfg_path)?;
+        let logger = Logger::new(&cfg.log_level, &log_dir)?;
+        if created {
+            logger.info(&format!("created default config at {}", cfg_path.display()));
+        }
+        return tray::run_tray(cfg, logger);
+    }
+
+    // Handle config --autostart on|off
+    if let Some(val) = &args.autostart {
+        if args.command != "config" {
+            return Err("--autostart is only valid for the config command".to_string());
+        }
+        let enabled = val == "on";
+        apply_autostart(enabled)?;
+        let action = if enabled { "enabled" } else { "disabled" };
+        println!("autostart {action}");
+        return Ok(());
+    }
+
+    // Handle --gui combined with other args (error).
     if raw.iter().any(|a| a == "--gui") {
         return Err("--gui cannot be combined with other arguments".to_string());
     }
-    let args = parse_args(&raw)?;
 
+    // Standard CLI commands.
     match args.command.as_str() {
         "help" => {
             print!("{}", usage());
@@ -364,6 +444,33 @@ mod tests {
         assert!(parse_args(&strings(&[])).is_err());
         assert!(parse_args(&strings(&["scan", "--interval", "abc"])).is_err());
         assert!(parse_args(&strings(&["scan", "--format"])).is_err());
+    }
+
+    #[test]
+    fn parses_tray_and_autostart_flags() {
+        let a = parse_args(&strings(&["--tray"])).unwrap();
+        assert!(a.tray);
+        assert!(a.command.is_empty());
+
+        let a = parse_args(&strings(&["--tray", "--config", "custom.json"])).unwrap();
+        assert!(a.tray);
+        assert_eq!(a.config.as_deref(), Some("custom.json"));
+
+        let a = parse_args(&strings(&["config", "--autostart", "on"])).unwrap();
+        assert_eq!(a.command, "config");
+        assert_eq!(a.autostart.as_deref(), Some("on"));
+
+        let a = parse_args(&strings(&["config", "--autostart", "off"])).unwrap();
+        assert_eq!(a.autostart.as_deref(), Some("off"));
+    }
+
+    #[test]
+    fn rejects_invalid_autostart_and_tray_combos() {
+        assert!(parse_args(&strings(&["config", "--autostart", "maybe"])).is_err());
+        assert!(parse_args(&strings(&["scan", "--tray"])).is_err());
+        assert!(parse_args(&strings(&["--tray", "--interval", "1"])).is_err());
+        assert!(parse_args(&strings(&["--tray", "--iterations", "2"])).is_err());
+        assert!(parse_args(&strings(&["scan", "--autostart", "on"])).is_err());
     }
 
     #[test]

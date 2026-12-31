@@ -18,7 +18,7 @@ pub fn now_unix_secs() -> u64 {
     }
 }
 
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as i64; // [0, 146096]
@@ -42,6 +42,13 @@ fn split_unix(unix_secs: u64) -> (i64, u32, u32, u64, u64, u64) {
 pub fn format_utc(unix_secs: u64) -> String {
     let (y, m, d, hh, mm, ss) = split_unix(unix_secs);
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, hh, mm, ss)
+}
+
+/// UTC calendar date, e.g. `2026-12-31`.
+pub fn date_utc(unix_secs: u64) -> String {
+    let days = (unix_secs / 86_400) as i64;
+    let (y, m, d) = civil_from_days(days);
+    format!("{:04}-{:02}-{:02}", y, m, d)
 }
 
 /// Filename-safe UTC timestamp, e.g. `20261231-150423`.

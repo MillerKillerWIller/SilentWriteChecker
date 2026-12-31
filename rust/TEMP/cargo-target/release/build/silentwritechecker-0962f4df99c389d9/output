@@ -1,0 +1,4 @@
+cargo:rerun-if-changed=res/app.rc
+cargo:rerun-if-changed=../SWC.ico
+cargo:rerun-if-env-changed=RC_EXE
+cargo:rustc-link-arg-bin=silentwritechecker=G:\KI Projekte\Local Projekt\SilentWriteChecker\rust\TEMP\cargo-target\release\build\silentwritechecker-0962f4df99c389d9\out\app.res

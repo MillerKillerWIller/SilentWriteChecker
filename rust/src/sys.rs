@@ -172,6 +172,12 @@ extern "system" {
         lpKernelTime: *mut FileTime,
         lpUserTime: *mut FileTime,
     ) -> i32;
+    pub fn QueryFullProcessImageNameW(
+        hProcess: Handle,
+        dwFlags: u32,
+        lpExeName: *mut u16,
+        lpdwSize: *mut u32,
+    ) -> i32;
     pub fn GetLastError() -> u32;
 }
 
@@ -449,6 +455,25 @@ pub fn process_creation_time(pid: u32) -> Option<u64> {
         CloseHandle(h);
         if ok != 0 {
             Some(creation.to_u64())
+        } else {
+            None
+        }
+    }
+}
+
+/// Full image path of a process (e.g. `C:\...\brave.exe`), if accessible.
+pub fn process_exe_path(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut size);
+        CloseHandle(h);
+        if ok != 0 && size > 0 {
+            Some(String::from_utf16_lossy(&buf[..size as usize]))
         } else {
             None
         }
