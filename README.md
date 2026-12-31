@@ -1,6 +1,11 @@
+<img width="1132" height="868" alt="Unbenannt" src="https://github.com/user-attachments/assets/15e759ed-7a43-4936-9853-990d8ba8e9ac" />
+
+
+
+
 # SilentWriteChecker
 
-**Sprache:** Deutsch | [English version](README.en.md)
+**Sprache:** Deutsch | [English version](README.md)
 
 SilentWriteChecker ist ein schlankes Windows-Kommandozeilenwerkzeug zur Überwachung von SSD-Abnutzung, SMART-Gesundheitsdaten und Schreiblast. Es existiert in **zwei unabhängigen Implementierungen** – einer Rust-Variante unter `rust/` und einer C++-Variante unter `cpp/` – die dieselben Datenquellen nutzen, dasselbe JSON-Schema (`schema_version: 1`) ausgeben und sich über eine zentrale, fest verdrahtete Temp-Verzeichnisregel keinen globalen `%TEMP%`-Müll teilen.
 
