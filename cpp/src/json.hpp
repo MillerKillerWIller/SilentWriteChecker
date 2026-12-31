@@ -45,10 +45,13 @@ public:
     bool as_f64(double& out) const;
 
     std::string pretty() const;
+    // Single-line JSON (used for compact JSONL history records).
+    std::string compact() const;
     static bool parse(const std::string& text, Json& out, std::string& err);
 
 private:
     void write_pretty(std::string& out, int indent) const;
+    void write_compact(std::string& out) const;
 };
 
 } // namespace swc

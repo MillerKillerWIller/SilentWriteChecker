@@ -46,6 +46,7 @@ struct ProcessWrite {
     std::string name;
     uint64_t write_bytes = 0;
     std::optional<uint64_t> creation_filetime;
+    std::optional<std::string> exe_path;
 };
 
 std::pair<std::vector<ProcessWrite>, uint32_t> process_write_snapshot();

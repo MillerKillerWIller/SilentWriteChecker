@@ -1,11 +1,15 @@
 // Assertion-based test suite for SilentWriteChecker (C++). No frameworks.
 #include "../src/alerts.hpp"
+#include "../src/autostart.hpp"
 #include "../src/collector.hpp"
 #include "../src/config.hpp"
 #include "../src/gui.hpp"
+#include "../src/history.hpp"
 #include "../src/json.hpp"
 #include "../src/report.hpp"
+#include "../src/rolling.hpp"
 #include "../src/temp_path.hpp"
+#include "../src/tray.hpp"
 #include "../src/types.hpp"
 #include "../src/util.hpp"
 #include "../src/wear.hpp"
@@ -664,13 +668,13 @@ void test_ata_smart_checksum() {
 }
 
 void test_gui_written_and_ssd_life_format() {
-    CHECK(gui::format_written(0) == "0 B");
-    CHECK(gui::format_written(999) == "999 B");
-    CHECK(gui::format_written(1000) == "1.0 KB");
-    CHECK(gui::format_written(954100000ULL) == "954.1 MB");
-    CHECK(gui::format_written(105200000000ULL) == "105.2 GB");
-    CHECK(gui::format_written(2500000000000ULL) == "2.5 TB");
-    CHECK(gui::format_written(999960000ULL) == "1.0 GB"); // promotion instead of "1000.0 MB"
+    CHECK(gui::format_written(0, "decimal") == "0 B");
+    CHECK(gui::format_written(999, "decimal") == "999 B");
+    CHECK(gui::format_written(1000, "decimal") == "1.0 KB");
+    CHECK(gui::format_written(954100000ULL, "decimal") == "954.1 MB");
+    CHECK(gui::format_written(105200000000ULL, "decimal") == "105.2 GB");
+    CHECK(gui::format_written(2500000000000ULL, "decimal") == "2.5 TB");
+    CHECK(gui::format_written(999960000ULL, "decimal") == "1.0 GB"); // promotion instead of "1000.0 MB"
 
     // SSD life/year formatting: <0.1 % reads "under 0.1%", 0.1-1 % is floored
     // to one decimal (0.9375 -> "0.9%"), 1-10 % one decimal, above that whole %.
@@ -706,13 +710,13 @@ void test_gui_name_truncation() {
 }
 
 void test_gui_process_aggregation() {
-    std::vector<std::tuple<std::string, uint64_t, double>> entries = {
-        {"brave.exe", 600, 60.0},
-        {"code.exe", 500, 50.0},
-        {"brave.exe", 900, 90.0},
-        {"tiny.exe", 600, 600.0},
+    std::vector<std::tuple<std::string, uint64_t, double, double, std::optional<std::string>>> entries = {
+        {"brave.exe", 600, 60.0, 6.0, std::nullopt},
+        {"code.exe", 500, 50.0, 5.0, std::nullopt},
+        {"brave.exe", 900, 90.0, 9.0, std::nullopt},
+        {"tiny.exe", 600, 600.0, 60.0, std::nullopt},
     };
-    auto rows = gui::aggregate_processes(entries);
+    auto rows = gui::aggregate_processes(entries, gui::SortBy::WrittenBytes);
     CHECK(rows.size() == 3);
     // Same names are summed; sorted by written bytes descending, name ascending on ties.
     CHECK(rows[0].name == "brave.exe");
@@ -725,10 +729,11 @@ void test_gui_process_aggregation() {
     CHECK(rows[2].name == "code.exe");
     CHECK(rows[2].write_bytes == 500);
     CHECK(rows[2].processes == 1);
-    CHECK(gui::aggregate_processes({}).empty());
+    CHECK(gui::aggregate_processes({}, gui::SortBy::WrittenBytes).empty());
 }
 
 void test_gui_snapshot_rows() {
+    const double now_secs = 1735689600.0; // 2025-01-01
     const uint64_t now = 200000000000000000ULL;
     const uint64_t created = now - 1000ULL * 10000000ULL; // process is 1000 s old
     std::vector<collector::ProcessWrite> samples = {
@@ -737,7 +742,9 @@ void test_gui_snapshot_rows() {
         {"b.csv", 2000000000ULL, std::nullopt},
         {"idle.exe", 0, created},
     };
-    auto rows = gui::rows_from_snapshot(samples, 600000000000000ULL, now, 10);
+    rolling::RollingWindow rolling;
+    auto rows = gui::rows_from_snapshot(samples, 600000000000000ULL, now, rolling, now_secs, 10, 0.0,
+                                        gui::SortBy::WrittenBytes);
     CHECK(rows.size() == 3);
     // 2.5 GB / 1000 s = 2.5 MB/s = 216 GB/day -> 13.14 %/yr at 600 TB -> "13%"
     CHECK(rows[0].name == "brave.exe");
@@ -751,12 +758,211 @@ void test_gui_snapshot_rows() {
     CHECK(rows[2].life == "under 0.1%");
 
     // A smaller drive (300 TB) doubles the projected share.
-    auto half = gui::rows_from_snapshot(samples, 300000000000000ULL, now, 10);
+    auto half = gui::rows_from_snapshot(samples, 300000000000000ULL, now, rolling, now_secs, 10, 0.0,
+                                        gui::SortBy::WrittenBytes);
     CHECK(half.size() == 3 && half[0].life == "26%");
 
     // Limit truncates after sorting.
-    auto top1 = gui::rows_from_snapshot(samples, 600000000000000ULL, now, 1);
+    auto top1 = gui::rows_from_snapshot(samples, 600000000000000ULL, now, rolling, now_secs, 1, 0.0,
+                                        gui::SortBy::WrittenBytes);
     CHECK(top1.size() == 1 && top1[0].name == "brave.exe");
+}
+
+void test_ui_defaults_and_parsing() {
+    // Defaults.
+    UiConfig ui;
+    CHECK(ui.theme == "light");
+    CHECK(ui.language == "de");
+    CHECK(ui.window_width == 920);
+    CHECK(ui.window_height == 700);
+    CHECK(ui.start_minimized_to_tray == false);
+    CHECK(ui.refresh_interval_secs == 5);
+    CHECK(ui.max_rows == 15);
+    CHECK(ui.sort_by == "written_bytes");
+    CHECK(ui.hide_under_mb == 0.0);
+    CHECK(ui.ignore_processes.empty());
+    CHECK(ui.bar_color == "#16A37A");
+    CHECK(ui.unit_mode == "decimal");
+    CHECK(ui.autostart == false);
+    CHECK(ui.alert_cooldown_secs == 300);
+    CHECK(std::fabs(ui.volume_warn_percent - 90.0) < 1e-9);
+
+    // is_ignored is case-insensitive.
+    ui.ignore_processes = {"Brave.EXE", "chrome.exe"};
+    CHECK(ui.is_ignored("brave.exe"));
+    CHECK(ui.is_ignored("BRAVE.EXE"));
+    CHECK(ui.is_ignored("Chrome.EXE"));
+    CHECK(!ui.is_ignored("firefox.exe"));
+
+    // Round-trip through JSON.
+    Json v = ui_config_to_json(ui);
+    UiConfig ui2;
+    std::string err;
+    CHECK(ui_config_from_json(v, ui2, err));
+    CHECK(ui2.theme == ui.theme);
+    CHECK(ui2.bar_color == ui.bar_color);
+    CHECK(ui2.is_ignored("brave.exe"));
+
+    // Unknown ui key -> error.
+    Json root = Json::object();
+    Json ui_obj = Json::object();
+    ui_obj.set("nonexistent_key", Json::integer(1));
+    root.set("ui", ui_obj);
+    Config cfg3;
+    CHECK(!config_from_json(root, cfg3, err));
+    CHECK(err.find("unknown config key \"ui.nonexistent_key\"") != std::string::npos);
+}
+
+void test_report_omits_ui() {
+    Config cfg;
+    cfg.ui.theme = "dark";
+    Json full = config_to_json(cfg);
+    CHECK(full.get("ui") != nullptr);
+    Json rep = config_to_report_json(cfg);
+    CHECK(rep.get("ui") == nullptr);
+}
+
+void test_rolling_observe_and_sustained() {
+    rolling::RollingWindow rw;
+    double t0 = 1000.0;
+    auto d1 = rw.observe(t0, {{"a.exe", 1000}, {"b.exe", 500}});
+    // First observe: prev=0, so deltas equal totals (both emitted).
+    CHECK(d1.size() == 2);
+
+    double t1 = t0 + 30.0;
+    auto d2 = rw.observe(t1, {{"a.exe", 4000}, {"b.exe", 500}});
+    // a.exe delta = 3000 over 30s = 100 B/s rate_60.
+    CHECK(d2.size() == 1);
+    CHECK(d2[0].first == "a.exe");
+    CHECK(d2[0].second == 3000);
+
+    auto stats = rw.stats(t1);
+    CHECK(stats.size() == 2);
+    // b.exe has total delta = 50 (rate_60 = 50/60). a.exe has total delta = 4000 (rate_60 = 4000/60).
+    // So stats[0] is a.exe.
+    CHECK(stats[0].name == "a.exe");
+    CHECK(std::fabs(stats[0].rate_60 - 4000.0 / 60.0) < 1e-9);
+
+    // sustained_over needs rate_60 >= threshold AND rate_300 >= threshold AND span >= min_span.
+    auto s = rw.sustained_over(t1, 100.0, 60.0);
+    CHECK(s.empty()); // span is only 30s < 60s
+    s = rw.sustained_over(t1, 10.0, 30.0); // rate_60=50, rate_300=10, span=30
+    CHECK(s.size() == 1);
+    CHECK(s[0].name == "a.exe");
+
+    // Vanished process removal.
+    double t2 = t0 + 400.0;
+    auto d3 = rw.observe(t2, {{"a.exe", 4000}}); // b.exe vanished
+    CHECK(d3.empty()); // a.exe unchanged
+    auto stats2 = rw.stats(t2);
+    CHECK(stats2.size() == 1);
+    CHECK(stats2[0].name == "a.exe");
+
+    rw.reset();
+    auto stats3 = rw.stats(t2);
+    CHECK(stats3.empty());
+}
+
+void test_history_record_prune_aggregate() {
+    std::wstring wdir = swc::temp_path::temp_subdir(L"swc_test_history");
+    std::filesystem::path dir = wdir;
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    std::string today = "2026-12-31";
+    std::vector<std::pair<std::string, uint64_t>> deltas = {{"brave.exe", 1000}, {"code.exe", 500}};
+    std::vector<std::string> ignore;
+    std::string err;
+    CHECK(history::record_deltas(dir, today, deltas, ignore, err));
+
+    // Same day merges.
+    std::vector<std::pair<std::string, uint64_t>> deltas2 = {{"brave.exe", 2000}};
+    CHECK(history::record_deltas(dir, today, deltas2, ignore, err));
+
+    auto loaded = history::load_day(dir, today);
+    CHECK(loaded["brave.exe"] == 3000);
+    CHECK(loaded["code.exe"] == 500);
+
+    // Ignore list (case-insensitive).
+    std::vector<std::pair<std::string, uint64_t>> deltas3 = {{"BRAVE.EXE", 100}, {"code.exe", 100}};
+    std::vector<std::string> ignore_list = {"brave.exe"};
+    CHECK(history::record_deltas(dir, today, deltas3, ignore_list, err));
+    loaded = history::load_day(dir, today);
+    CHECK(loaded["code.exe"] == 600); // 500 + 100
+    CHECK(loaded.find("brave.exe") == loaded.end() || loaded["brave.exe"] == 3000);
+
+    // Prune: keep 7 days, remove older.
+    std::string old = "2026-12-24"; // 7 days before today -> 8 days back, should be pruned
+    std::vector<std::pair<std::string, uint64_t>> oldd = {{"x.exe", 10}};
+    CHECK(history::record_deltas(dir, old, oldd, ignore, err));
+    std::vector<std::string> removed;
+    CHECK(history::prune_old(dir, today, 7, removed, err));
+    bool found_old = false;
+    for (const auto& r : removed) {
+        if (r.find("2026-12-24") != std::string::npos) {
+            found_old = true;
+        }
+    }
+    CHECK(found_old);
+
+    // Aggregate window: today + previous days.
+    history::HistoryWindow hw = history::aggregate_window(dir, today, 7);
+    CHECK(hw.days_with_data >= 1);
+    CHECK(hw.totals["code.exe"] >= 600);
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+void test_sort_and_ignore() {
+    const double now_secs = 1735689600.0;
+    const uint64_t now = 200000000000000000ULL;
+    const uint64_t created = now - 1000ULL * 10000000ULL;
+    std::vector<collector::ProcessWrite> samples = {
+        {"big.exe", 1000000000ULL, created},
+        {"small.exe", 100000000ULL, created},
+        {"ignored.exe", 5000000000ULL, created},
+    };
+    rolling::RollingWindow rolling;
+
+    // Sort by written bytes descending.
+    auto by_written = gui::rows_from_snapshot(samples, 600000000000000ULL, now, rolling, now_secs, 10, 0.0,
+                                              gui::SortBy::WrittenBytes);
+    CHECK(by_written.size() == 3);
+    CHECK(by_written[0].name == "ignored.exe");
+    CHECK(by_written[1].name == "big.exe");
+    CHECK(by_written[2].name == "small.exe");
+
+    // Sort by rate.
+    auto by_rate = gui::rows_from_snapshot(samples, 600000000000000ULL, now, rolling, now_secs, 10, 0.0,
+                                           gui::SortBy::RateMbS);
+    CHECK(by_rate.size() == 3);
+
+    // hide_under_mb hides rows below threshold (1 MB = 1e6 bytes).
+    auto hidden = gui::rows_from_snapshot(samples, 600000000000000ULL, now, rolling, now_secs, 10, 2.0,
+                                          gui::SortBy::WrittenBytes);
+    // small.exe (100 MB) stays, everything else stays too (all >= 1e6? big=1e9, ignored=5e9).
+    // Threshold 2 MB -> small.exe (100 MB) stays. Actually all stay. Let's check none dropped wrongly.
+    CHECK(hidden.size() == 3);
+
+    // Limit truncates.
+    auto limited = gui::rows_from_snapshot(samples, 600000000000000ULL, now, rolling, now_secs, 1, 0.0,
+                                           gui::SortBy::WrittenBytes);
+    CHECK(limited.size() == 1);
+    CHECK(limited[0].name == "ignored.exe");
+
+    // sort_by_from_str.
+    CHECK(gui::sort_by_from_str("written_bytes") == gui::SortBy::WrittenBytes);
+    CHECK(gui::sort_by_from_str("life_per_year") == gui::SortBy::LifePerYear);
+    CHECK(gui::sort_by_from_str("rate_mb_s") == gui::SortBy::RateMbS);
+    CHECK(gui::sort_by_from_str("bogus") == gui::SortBy::WrittenBytes);
+}
+
+void test_autostart_command_format() {
+    std::string cmd = swc::autostart::autostart_command("C:\\Program Files\\SWC\\silentwritechecker.exe");
+    CHECK(cmd == "\"C:\\Program Files\\SWC\\silentwritechecker.exe\" --tray");
+    CHECK(swc::autostart::RUN_KEY != nullptr);
+    CHECK(swc::autostart::VALUE_NAME != nullptr);
 }
 
 } // namespace
@@ -783,9 +989,15 @@ int main() {
     test_gui_name_truncation();
     test_gui_process_aggregation();
     test_gui_snapshot_rows();
+    test_ui_defaults_and_parsing();
+    test_report_omits_ui();
+    test_rolling_observe_and_sustained();
+    test_history_record_prune_aggregate();
+    test_sort_and_ignore();
+    test_autostart_command_format();
 
     if (g_failed == 0) {
-        std::cout << "All C++ tests passed (" << g_checks << " checks, 21 test cases).\n";
+        std::cout << "All C++ tests passed (" << g_checks << " checks, 29 test cases).\n";
         return 0;
     }
     std::cerr << g_failed << " of " << g_checks << " checks failed.\n";

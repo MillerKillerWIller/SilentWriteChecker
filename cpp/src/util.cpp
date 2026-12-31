@@ -32,6 +32,20 @@ struct CivilTime {
 CivilTime split_unix(uint64_t unix_secs) {
     int64_t days = static_cast<int64_t>(unix_secs / 86400ULL);
     uint64_t rem = unix_secs % 86400ULL;
+    CivilDate c = civil_from_days(days);
+    CivilTime t;
+    t.year = c.year;
+    t.month = c.month;
+    t.day = c.day;
+    t.hour = rem / 3600;
+    t.minute = (rem % 3600) / 60;
+    t.second = rem % 60;
+    return t;
+}
+
+} // namespace
+
+CivilDate civil_from_days(int64_t days) {
     int64_t z = days + 719468;
     int64_t era = (z >= 0 ? z : z - 146096) / 146097;
     int64_t doe = z - era * 146097;
@@ -41,17 +55,20 @@ CivilTime split_unix(uint64_t unix_secs) {
     int64_t mp = (5 * doy + 2) / 153;
     unsigned d = static_cast<unsigned>(doy - (153 * mp + 2) / 5 + 1);
     unsigned m = static_cast<unsigned>(mp < 10 ? mp + 3 : mp - 9);
-    CivilTime t;
-    t.year = (m <= 2) ? y + 1 : y;
-    t.month = m;
-    t.day = d;
-    t.hour = rem / 3600;
-    t.minute = (rem % 3600) / 60;
-    t.second = rem % 60;
-    return t;
+    CivilDate c;
+    c.year = (m <= 2) ? y + 1 : y;
+    c.month = m;
+    c.day = d;
+    return c;
 }
 
-} // namespace
+std::string date_utc(uint64_t unix_secs) {
+    int64_t days = static_cast<int64_t>(unix_secs / 86400ULL);
+    CivilDate c = civil_from_days(days);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%04lld-%02u-%02u", static_cast<long long>(c.year), c.month, c.day);
+    return buf;
+}
 
 std::string format_utc(uint64_t unix_secs) {
     CivilTime t = split_unix(unix_secs);

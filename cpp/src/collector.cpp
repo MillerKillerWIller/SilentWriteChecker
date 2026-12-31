@@ -739,6 +739,7 @@ std::pair<std::vector<ProcessWrite>, uint32_t> process_write_snapshot() {
         pw.name = r.name;
         pw.write_bytes = r.write;
         pw.creation_filetime = win::process_creation_filetime(r.pid);
+        pw.exe_path = win::process_exe_path(r.pid);
         out.push_back(std::move(pw));
     }
     return {std::move(out), inaccessible};

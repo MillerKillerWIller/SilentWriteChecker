@@ -182,7 +182,7 @@ Json build_json(const SampleReport& report, const Config& cfg) {
     root.set("schema_version", Json::integer(SCHEMA_VERSION));
     root.set("generated_at_utc", Json::string(report.timestamp_utc));
     root.set("host", host_json());
-    root.set("config", config_to_json(cfg));
+    root.set("config", config_to_report_json(cfg));
     root.set("temp_dir", Json::string(temp_path::to_utf8(temp_path::temp_root())));
 
     Json sample = Json::object();

@@ -1,0 +1,36 @@
+/nologo
+/EHsc
+/std:c++20
+/W4
+/WX
+/O2
+/utf-8
+/DUNICODE
+/D_UNICODE
+/DWIN32_LEAN_AND_MEAN
+/DNOMINMAX
+/MT
+"/FoG:/KI Projekte/Local Projekt/SilentWriteChecker/cpp/build/obj/app/"
+"/FeG:/KI Projekte/Local Projekt/SilentWriteChecker/cpp/build/silentwritechecker.exe"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\json.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\temp_path.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\util.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\log.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\config.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\wear.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\alerts.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\win.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\collector.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\report.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\gui.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\main.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\rolling.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\history.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\autostart.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\src\tray.cpp"
+"G:\KI Projekte\Local Projekt\SilentWriteChecker\cpp\build\app.res"
+kernel32.lib
+advapi32.lib
+user32.lib
+gdi32.lib
+shell32.lib

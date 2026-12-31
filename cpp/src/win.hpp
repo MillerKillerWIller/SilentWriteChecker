@@ -69,6 +69,8 @@ bool disk_free_space(const std::wstring& dir, uint64_t& free_available, uint64_t
 std::optional<IO_COUNTERS> process_io_counters(uint32_t pid);
 // Process creation time as a Windows FILETIME value (100 ns ticks since 1601).
 std::optional<uint64_t> process_creation_filetime(uint32_t pid);
+// Full image path of a process (e.g. C:\...\brave.exe), if accessible.
+std::optional<std::string> process_exe_path(uint32_t pid);
 std::vector<ProcessEntry> list_processes();
 
 std::string utf16_to_utf8(const wchar_t* buf, size_t max_len);

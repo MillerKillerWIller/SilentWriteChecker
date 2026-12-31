@@ -94,6 +94,21 @@ std::optional<uint64_t> process_creation_filetime(uint32_t pid) {
     return static_cast<uint64_t>(value.QuadPart);
 }
 
+std::optional<std::string> process_exe_path(uint32_t pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h == nullptr) {
+        return std::nullopt;
+    }
+    wchar_t buf[1024];
+    DWORD size = static_cast<DWORD>(sizeof(buf) / sizeof(buf[0]));
+    BOOL ok = QueryFullProcessImageNameW(h, 0, buf, &size);
+    CloseHandle(h);
+    if (!ok || size == 0) {
+        return std::nullopt;
+    }
+    return utf16_to_utf8(buf, size);
+}
+
 std::vector<ProcessEntry> list_processes() {
     std::vector<ProcessEntry> result;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);

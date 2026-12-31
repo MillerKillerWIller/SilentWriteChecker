@@ -2,6 +2,7 @@
 // Same scope, JSON schema and CLI as the Rust implementation, built directly
 // on Win32 APIs without external libraries.
 
+#include "autostart.hpp"
 #include "collector.hpp"
 #include "config.hpp"
 #include "gui.hpp"
@@ -9,6 +10,7 @@
 #include "log.hpp"
 #include "report.hpp"
 #include "temp_path.hpp"
+#include "tray.hpp"
 #include "types.hpp"
 #include "util.hpp"
 #include "win.hpp"
@@ -37,18 +39,23 @@ std::string usage() {
            "Usage:\n"
            "  silentwritechecker scan    [--config <path>] [--out-dir <dir>] [--format json|text|both] [--quiet]\n"
            "  silentwritechecker monitor [--config <path>] [--out-dir <dir>] [--format json|text|both] [--interval <secs>] [--iterations <n>] [--quiet]\n"
-           "  silentwritechecker config  [--config <path>] [--reset]\n"
+           "  silentwritechecker config  [--config <path>] [--reset] [--autostart on|off]\n"
            "  silentwritechecker temp-path\n"
+           "  silentwritechecker --tray [--config <path>]\n"
            "  silentwritechecker --help | --version\n"
            "\n"
            "Notes:\n"
            "  * All default files live below " +
            temp +
-           ": config.json, reports\\, logs\\.\n"
+           ": config.json, reports\\, logs\\, history\\.\n"
            "  * Custom --config / --out-dir paths must also be inside " +
            temp +
            ".\n"
-           "  * monitor --iterations 0 (default) samples until the process is interrupted.\n";
+           "  * monitor --iterations 0 (default) samples until the process is interrupted.\n"
+           "  * --tray starts the system tray icon (rolling alerts, history flush). --tray\n"
+           "    cannot be combined with scan/monitor/reset/interval/iterations.\n"
+           "  * --autostart toggles the per-user Run autostart entry (HKCU\\...\\Run),\n"
+           "    value \"SilentWriteChecker\" = \"<exe>\" --tray. No admin rights needed.\n";
 }
 
 struct Args {
@@ -58,8 +65,10 @@ struct Args {
     std::optional<std::string> format;
     std::optional<double> interval;
     std::optional<uint32_t> iterations;
+    std::optional<std::string> autostart; // "on" | "off" (config command only)
     bool quiet = false;
     bool reset = false;
+    bool tray = false;
 };
 
 bool parse_u32(const std::string& s, uint32_t& out) {
@@ -145,6 +154,18 @@ bool parse_args(const std::vector<std::string>& raw, Args& args, std::string& er
             args.quiet = true;
         } else if (a == "--reset") {
             args.reset = true;
+        } else if (a == "--tray") {
+            args.tray = true;
+        } else if (a == "--autostart") {
+            std::string value;
+            if (!take_value(a, value)) {
+                return false;
+            }
+            if (value != "on" && value != "off") {
+                err = "invalid --autostart value \"" + value + "\" (expected on|off)";
+                return false;
+            }
+            args.autostart = value;
         } else if (!a.empty() && a[0] == '-') {
             err = "unknown option \"" + a + "\"";
             return false;
@@ -156,7 +177,7 @@ bool parse_args(const std::vector<std::string>& raw, Args& args, std::string& er
         }
         ++i;
     }
-    if (args.command.empty()) {
+    if (args.command.empty() && !args.tray) {
         err = "missing command\n\n" + usage();
         return false;
     }
@@ -220,8 +241,44 @@ bool run(const std::vector<std::string>& raw_args, std::string& err) {
         std::cout << temp_path::to_utf8(root) << "\n";
         return true;
     }
-    if (args.command != "scan" && args.command != "monitor" && args.command != "config") {
+    if (args.command != "scan" && args.command != "monitor" && args.command != "config" && !args.tray) {
         err = "unknown command \"" + args.command + "\"\n\n" + usage();
+        return false;
+    }
+
+    // --tray validation: alone or with --config only.
+    if (args.tray) {
+        if (!args.command.empty()) {
+            err = "--tray cannot be combined with a command\n\n" + usage();
+            return false;
+        }
+        if (args.reset) {
+            err = "--tray cannot be combined with --reset\n\n" + usage();
+            return false;
+        }
+        if (args.interval.has_value()) {
+            err = "--tray cannot be combined with --interval\n\n" + usage();
+            return false;
+        }
+        if (args.iterations.has_value()) {
+            err = "--tray cannot be combined with --iterations\n\n" + usage();
+            return false;
+        }
+        const std::wstring* tray_cfg = nullptr;
+        std::wstring tray_cfg_path;
+        if (args.config.has_value()) {
+            tray_cfg_path = temp_path::from_utf8(*args.config);
+            tray_cfg = &tray_cfg_path;
+        }
+        if (!tray::run_tray(tray_cfg, err)) {
+            return false;
+        }
+        return true;
+    }
+
+    // --autostart is only valid with the config command.
+    if (args.autostart.has_value() && args.command != "config") {
+        err = "--autostart is only valid for the config command\n\n" + usage();
         return false;
     }
 
@@ -280,6 +337,20 @@ bool run(const std::vector<std::string>& raw_args, std::string& err) {
             created = true;
         } else {
             if (!config_load_or_create(cfg_path, cfg, created, err)) {
+                return false;
+            }
+        }
+        // --autostart: toggle the per-user Run entry and persist ui.autostart.
+        if (args.autostart.has_value()) {
+            bool enable = (*args.autostart == "on");
+            cfg.ui.autostart = enable;
+            std::string werr;
+            if (!write_config(cfg_path, cfg, werr)) {
+                err = "cannot persist autostart: " + werr;
+                return false;
+            }
+            if (!autostart::apply(enable, werr)) {
+                err = "cannot apply autostart: " + werr;
                 return false;
             }
         }

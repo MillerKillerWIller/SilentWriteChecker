@@ -230,6 +230,61 @@ std::string Json::pretty() const {
     return out;
 }
 
+void Json::write_compact(std::string& out) const {
+    switch (type) {
+    case Type::Null:
+        out += "null";
+        break;
+    case Type::Bool:
+        out += bool_value ? "true" : "false";
+        break;
+    case Type::Int:
+        out += std::to_string(int_value);
+        break;
+    case Type::Float: {
+        char buf[64];
+        double v = std::isfinite(float_value) ? round2(float_value) : 0.0;
+        if (v == 0.0) {
+            v = 0.0; // avoid "-0.00"
+        }
+        std::snprintf(buf, sizeof(buf), "%.2f", v);
+        out += buf;
+        break;
+    }
+    case Type::String:
+        append_escaped(out, string_value);
+        break;
+    case Type::Array:
+        out += "[";
+        for (size_t i = 0; i < array_value.size(); ++i) {
+            if (i > 0) {
+                out += ",";
+            }
+            array_value[i].write_compact(out);
+        }
+        out += "]";
+        break;
+    case Type::Object:
+        out += "{";
+        for (size_t i = 0; i < object_value.size(); ++i) {
+            if (i > 0) {
+                out += ",";
+            }
+            append_escaped(out, object_value[i].first);
+            out += ":";
+            object_value[i].second.write_compact(out);
+        }
+        out += "}";
+        break;
+    }
+}
+
+std::string Json::compact() const {
+    std::string out;
+    write_compact(out);
+    return out;
+}
+
 // ---------------------------------------------------------------------------
 // Parser
 // ---------------------------------------------------------------------------

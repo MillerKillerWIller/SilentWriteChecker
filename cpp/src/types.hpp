@@ -13,6 +13,54 @@ constexpr const char* VERSION = "1.0.0";
 constexpr const char* IMPLEMENTATION = "cpp";
 constexpr int SCHEMA_VERSION = 1;
 
+// Optional "ui" block of config.json. Configs written before this block
+// existed remain valid: every missing UI key falls back to its default.
+struct UiConfig {
+    std::string theme = "light"; // "light" | "dark"
+    std::string language = "de"; // "de" | "en"
+    uint32_t window_width = 920;
+    uint32_t window_height = 700;
+    bool start_minimized_to_tray = false;
+    uint32_t refresh_interval_secs = 5;
+    uint32_t max_rows = 15;
+    std::string sort_by = "written_bytes"; // "written_bytes" | "life_per_year" | "rate_mb_s"
+    double hide_under_mb = 0.0;            // rows below this written size are hidden (0 = show all)
+    std::vector<std::string> ignore_processes;
+    std::string bar_color = "#16A37A"; // "#RRGGBB"
+    std::string unit_mode = "decimal"; // "decimal" (KB/MB/GB) | "binary" (KiB/MiB/GiB)
+    bool autostart = false;
+    uint32_t alert_cooldown_secs = 300;
+    double volume_warn_percent = 90.0;
+
+    // Case-insensitive (ASCII) membership check, matching Rust eq_ignore_ascii_case.
+    bool is_ignored(const std::string& name) const {
+        for (const std::string& n : ignore_processes) {
+            if (n.size() != name.size()) {
+                continue;
+            }
+            bool eq = true;
+            for (size_t i = 0; i < n.size(); ++i) {
+                char a = n[i];
+                char b = name[i];
+                if (a >= 'A' && a <= 'Z') {
+                    a = static_cast<char>(a - 'A' + 'a');
+                }
+                if (b >= 'A' && b <= 'Z') {
+                    b = static_cast<char>(b - 'A' + 'a');
+                }
+                if (a != b) {
+                    eq = false;
+                    break;
+                }
+            }
+            if (eq) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
 struct Config {
     uint64_t rated_tbw_bytes = 600000000000000ULL;
     uint64_t daily_volume_alert_bytes = 50000000000ULL;
@@ -25,6 +73,7 @@ struct Config {
     uint64_t max_processes = 15;
     std::string report_format = "both";
     std::string log_level = "info";
+    UiConfig ui;
 };
 
 struct Alert {
