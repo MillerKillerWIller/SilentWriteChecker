@@ -1,3 +1,6 @@
+**Inspired by** https://github.com/ALEX8642/wearwarden
+
+
 <img width="1132" height="868" alt="Unbenannt" src="https://github.com/user-attachments/assets/15e759ed-7a43-4936-9853-990d8ba8e9ac" />
 
 
