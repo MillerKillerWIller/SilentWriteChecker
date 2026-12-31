@@ -1,0 +1,14 @@
+[package]
+name = "silentwritechecker"
+version = "1.0.0"
+edition = "2021"
+description = "SSD wear, SMART and write telemetry CLI for Windows (zero external dependencies)"
+license = "MIT"
+
+[[bin]]
+name = "silentwritechecker"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 2
+strip = true

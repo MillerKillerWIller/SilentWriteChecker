@@ -1,0 +1,4 @@
+// Windows resource script for silentwritechecker.exe.
+// Paths are resolved relative to this .rc file (rust\res -> ..\..\SWC.ico).
+#define IDI_APP_ICON 101
+IDI_APP_ICON ICON "../../SWC.ico"
